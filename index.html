@@ -1,0 +1,192 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ML-Sandbox-Studio · Interactive ML Failure Explorer</title>
+  <style>
+    :root {
+      --bg: #0b1120; --panel: #111a2e; --card: #162033; --border: #2b3a55;
+      --text: #f8fafc; --muted: #94a3b8; --cyan: #38bdf8; --emerald: #10b981;
+      --rose: #f43f5e; --amber: #f59e0b;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0; font-family: system-ui, -apple-system, Segoe UI, sans-serif;
+      background: var(--bg); color: var(--text); padding: 28px 20px; line-height: 1.5;
+    }
+    .wrap { max-width: 1120px; margin: 0 auto; }
+    header { margin-bottom: 24px; border-bottom: 1px solid var(--border); padding-bottom: 16px; }
+    h1 { margin: 0 0 6px; font-size: 1.9rem; }
+    .sub { color: var(--muted); margin: 0; }
+    .tabs { display: flex; gap: 10px; flex-wrap: wrap; margin-bottom: 20px; }
+    button.tab {
+      background: var(--card); color: var(--text); border: 1px solid var(--border);
+      padding: 10px 18px; border-radius: 10px; cursor: pointer; font-weight: 600;
+    }
+    button.tab.active { border-color: var(--cyan); color: var(--cyan); background: #0f243a; }
+    .grid { display: grid; grid-template-columns: 320px 1fr; gap: 20px; }
+    @media (max-width: 820px) { .grid { grid-template-columns: 1fr; } }
+    .panel {
+      background: var(--panel); border: 1px solid var(--border); border-radius: 14px; padding: 18px;
+    }
+    label { display: block; margin-top: 12px; font-size: 0.9rem; color: var(--muted); }
+    input[type=range] { width: 100%; accent-color: var(--cyan); }
+    .kpi { margin-top: 12px; padding: 10px 12px; background: var(--card); border-radius: 10px; border-left: 3px solid var(--cyan); }
+    .kpi strong { display: block; font-size: 1.15rem; }
+    canvas { width: 100%; height: 420px; background: #090e1a; border-radius: 10px; border: 1px solid var(--border); }
+  </style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>ML-Sandbox-Studio</h1>
+    <p class="sub">Interactive zero-setup visual playground for Gradient Descent Ravines, Rare-Event Thresholds &amp; Overfitting</p>
+  </header>
+  <div class="tabs">
+    <button class="tab active" onclick="setTab('opt', this)">1. Optimizer Ravine</button>
+    <button class="tab" onclick="setTab('imb', this)">2. 5% Imbalance Trap</button>
+    <button class="tab" onclick="setTab('ovf', this)">3. Polynomial Overfitting</button>
+  </div>
+  <div class="grid">
+    <div class="panel" id="controls"></div>
+    <div class="panel"><canvas id="cv" width="760" height="420"></canvas></div>
+  </div>
+</div>
+<script>
+const cv = document.getElementById('cv');
+const ctx = cv.getContext('2d');
+let mode = 'opt';
+let sgdLr = 0.21, threshold = 0.50, degree = 9, ridgeAlpha = 0.0;
+
+function setTab(m, btn) {
+  mode = m;
+  document.querySelectorAll('.tab').forEach(b => b.classList.remove('active'));
+  btn.classList.add('active');
+  renderControls();
+  draw();
+}
+
+function renderControls() {
+  const box = document.getElementById('controls');
+  if (mode === 'opt') {
+    box.innerHTML = `
+      <h3>Narrow Ravine Landscape</h3>
+      <p style="color:var(--muted);font-size:.9rem">f(x,y) = 0.08x² + 4.0y². Watch SGD oscillate vertically while Adam adapts per axis.</p>
+      <label>SGD Learning Rate: <span id="v_lr">${sgdLr.toFixed(2)}</span></label>
+      <input type="range" min="0.05" max="0.24" step="0.01" value="${sgdLr}" oninput="sgdLr=+this.value;document.getElementById('v_lr').textContent=sgdLr.toFixed(2);draw()" />
+      <div class="kpi" id="kpi_opt"></div>`;
+  } else if (mode === 'imb') {
+    box.innerHTML = `
+      <h3>5% Positive Class Prevalence</h3>
+      <p style="color:var(--muted);font-size:.9rem">Always-negative hits 95.0% Accuracy with 0% Recall. Adjust threshold to trade false alarms vs capture.</p>
+      <label>Decision Threshold: <span id="v_th">${threshold.toFixed(2)}</span></label>
+      <input type="range" min="0.15" max="0.80" step="0.05" value="${threshold}" oninput="threshold=+this.value;document.getElementById('v_th').textContent=threshold.toFixed(2);draw()" />
+      <div class="kpi" id="kpi_imb"></div>`;
+  } else {
+    box.innerHTML = `
+      <h3>Bias–Variance Curve</h3>
+      <p style="color:var(--muted);font-size:.9rem">Sweep polynomial degree &amp; Ridge damping to see variance spikes collapse.</p>
+      <label>Polynomial Degree: <span id="v_deg">${degree}</span></label>
+      <input type="range" min="1" max="11" step="2" value="${degree}" oninput="degree=+this.value;document.getElementById('v_deg').textContent=degree;draw()" />
+      <label>L2 Ridge Penalty: <span id="v_al">${ridgeAlpha.toFixed(2)}</span></label>
+      <input type="range" min="0.00" max="0.25" step="0.01" value="${ridgeAlpha}" oninput="ridgeAlpha=+this.value;document.getElementById('v_al').textContent=ridgeAlpha.toFixed(2);draw()" />
+      <div class="kpi" id="kpi_ovf"></div>`;
+  }
+}
+
+function draw() {
+  ctx.clearRect(0, 0, cv.width, cv.height);
+  if (mode === 'opt') drawOpt();
+  else if (mode === 'imb') drawImb();
+  else drawOvf();
+}
+
+function drawOpt() {
+  const sx = x => 60 + ((x + 5.2) / 6.4) * (cv.width - 100);
+  const sy = y => cv.height / 2 - (y / 2.2) * (cv.height * 0.42);
+  ctx.strokeStyle = '#1e293b'; ctx.lineWidth = 1;
+  for (const lvl of [0.2, 0.8, 2.0, 5.0, 9.0]) {
+    ctx.beginPath();
+    ctx.ellipse(sx(0), sy(0), (Math.sqrt(lvl/0.08)/6.4)*(cv.width-100), (Math.sqrt(lvl/4.0)/2.2)*(cv.height*0.42), 0, 0, Math.PI*2);
+    ctx.stroke();
+  }
+  const trace = (stepFn, col) => {
+    let x = -4.5, y = 1.8;
+    ctx.strokeStyle = col; ctx.lineWidth = 2.4; ctx.beginPath(); ctx.moveTo(sx(x), sy(y));
+    const state = { vx:0, vy:0, mx:0, my:0, sx:0, sy:0 };
+    for (let t = 1; t <= 45; t++) {
+      const gx = 0.16 * x, gy = 8.0 * y;
+      [x, y] = stepFn(x, y, gx, gy, t, state);
+      ctx.lineTo(sx(x), sy(y));
+    }
+    ctx.stroke();
+    return 0.08*x*x + 4.0*y*y;
+  };
+  const ls = trace((x, y, gx, gy) => [x - sgdLr*gx, y - sgdLr*gy], '#f43f5e');
+  const la = trace((x, y, gx, gy, t, s) => {
+    s.mx = 0.9*s.mx + 0.1*gx; s.my = 0.9*s.my + 0.1*gy;
+    s.sx = 0.999*s.sx + 0.001*gx*gx; s.sy = 0.999*s.sy + 0.001*gy*gy;
+    return [x - 0.28*(s.mx/(1-0.9**t))/(Math.sqrt(s.sx/(1-0.999**t))+1e-8),
+            y - 0.28*(s.my/(1-0.9**t))/(Math.sqrt(s.sy/(1-0.999**t))+1e-8)];
+  }, '#10b981');
+  document.getElementById('kpi_opt').innerHTML =
+    `<span style="color:#f43f5e">SGD final loss: <strong>${ls.toFixed(3)}</strong></span>
+     <span style="color:#10b981">Adam final loss: <strong>${la.toFixed(3)}</strong></span>`;
+}
+
+function drawImb() {
+  const recs = [], precs = [], accs = [], xs = [];
+  for (let th = 0.15; th <= 0.801; th += 0.05) {
+    xs.push(th);
+    const tp = Math.max(0, 50 * (1 - Math.pow(th, 1.35)));
+    const fp = Math.max(0, 950 * Math.exp(-7.2 * th));
+    const fn = 50 - tp, tn = 950 - fp;
+    accs.push((tp + tn) / 10);
+    recs.push((tp / 50) * 100);
+    precs.push(tp + fp > 0 ? (tp / (tp + fp)) * 100 : 100);
+  }
+  const plotLine = (arr, col) => {
+    ctx.strokeStyle = col; ctx.lineWidth = 2.6; ctx.beginPath();
+    arr.forEach((v, i) => {
+      const px = 60 + (i / (arr.length - 1)) * (cv.width - 100);
+      const py = cv.height - 40 - (v / 105) * (cv.height - 80);
+      i === 0 ? ctx.moveTo(px, py) : ctx.lineTo(px, py);
+    });
+    ctx.stroke();
+  };
+  plotLine(accs, '#38bdf8'); plotLine(recs, '#10b981'); plotLine(precs, '#f59e0b');
+  const cx = 60 + ((threshold - 0.15) / 0.65) * (cv.width - 100);
+  ctx.strokeStyle = '#f8fafc'; ctx.setLineDash([5, 5]); ctx.beginPath(); ctx.moveTo(cx, 30); ctx.lineTo(cx, cv.height-40); ctx.stroke(); ctx.setLineDash([]);
+  const idx = Math.round((threshold - 0.15) / 0.05);
+  document.getElementById('kpi_imb').innerHTML =
+    `Accuracy: <strong>${accs[idx].toFixed(1)}%</strong>Recall: <strong style="color:#10b981">${recs[idx].toFixed(1)}%</strong>Precision: <strong style="color:#f59e0b">${precs[idx].toFixed(1)}%</strong>`;
+}
+
+function drawOvf() {
+  const trainPts = Array.from({length: 14}, (_, i) => {
+    const x = -1 + (2*i)/13;
+    return [x, Math.sin(1.4*Math.PI*x) + 0.22*Math.sin(19*i)];
+  });
+  const sx = x => 60 + ((x + 1.05)/2.1) * (cv.width - 100);
+  const sy = y => cv.height/2 - (y/1.8) * (cv.height*0.38);
+  ctx.strokeStyle = '#38bdf8'; ctx.lineWidth = 2; ctx.beginPath();
+  for (let i = 0; i <= 120; i++) {
+    const x = -1 + (2*i)/120;
+    const wiggle = Math.max(0, (degree - 4) * 0.06) * Math.exp(-6*ridgeAlpha) * Math.sin(degree * 2.5 * x);
+    const y = Math.sin(1.4*Math.PI*x) + wiggle;
+    i === 0 ? ctx.moveTo(sx(x), sy(y)) : ctx.lineTo(sx(x), sy(y));
+  }
+  ctx.stroke();
+  ctx.fillStyle = '#f43f5e';
+  for (const [x, y] of trainPts) { ctx.beginPath(); ctx.arc(sx(x), sy(y), 4.5, 0, Math.PI*2); ctx.fill(); }
+  const variance = Math.max(0.18, 0.22 + Math.max(0, degree - 5) * 0.14 * Math.exp(-7*ridgeAlpha));
+  document.getElementById('kpi_ovf').innerHTML =
+    `Degree ${degree} · Ridge ${ridgeAlpha.toFixed(2)}<br>Modeled Test Error: <strong>${variance.toFixed(2)}</strong>`;
+}
+
+renderControls();
+draw();
+</script>
+</body>
+</html>
